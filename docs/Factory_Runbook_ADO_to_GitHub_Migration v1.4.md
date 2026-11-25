@@ -182,7 +182,7 @@ Import-Csv repos.csv |
 
 ### Analyze repository size and complexity
 
-Refer to [References](#references) for GitHub limitations.
+Review repository size, large files, and history during the trial migration. A large repository is not by itself proof that a push will exceed the limit. See [2 GiB push limit](#2-gib-push-limit) for diagnosis and remediation, and [References](#references) for GitHub limitations.
 
 ### Update the inventory report
 
@@ -531,6 +531,72 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB_ORG" --csv mannequins.csv --sk
 3. If the job failed, inspect any partial target and agree on an available target and retry plan with the customer. Do not delete or overwrite a target automatically.
 4. If the cause remains unclear, open a support ticket.
 
+### 2 GiB push limit
+
+**Issue:** The migration log reports `fatal: pack exceeds maximum allowed size (2.00 GiB)`, possibly with a remote unpack failure. An unpack failure or remote hangup alone is not enough to diagnose the size limit; check the full log.
+
+GitHub limits a **single push** to 2 GiB. This differs from repository size and the separate limit on individual files in regular Git: GitHub warns above 50 MiB and blocks files above 100 MiB. Splitting a push or commit does not fix a file that exceeds the individual file limit. Consider Git LFS or an approved external location for required large files; GEI does not transfer LFS payloads.
+
+#### Preserve and investigate
+
+1. Stop retries and record the migration ID, final status, log, source repository, default branch, and expected branches and tags. If the log includes `refs/github-services/chunked-upload/<commit-sha>`, treat that SHA as a **candidate checkpoint**, not proof that the commit itself exceeds 2 GiB. Investigate it and the preceding history.
+2. Obtain owner approval and create an independent, protected backup of the original repository before any rewrite. A mirror clone captures Git refs and history, but not ADO PRs, policies, permissions, or LFS payloads; preserve those separately under the customer's backup plan. Verify the backup's expected branches, tags, default branch, history, and LFS objects.
+3. Create a separate ADO test repository from the backup, for example by [importing into a new or empty repository](https://learn.microsoft.com/en-us/azure/devops/repos/git/import-git-repository). Verify its refs, default branch, and needed LFS objects before changing it. An import or mirror push is not a complete backup of ADO metadata. If a copy or push hits an ADO size limit, investigate an approved import or transfer method; do not assume it bypasses every limit.
+4. Inspect the candidate in a clean clone of the test repository. Replace `<commit-sha>` with the SHA from the log:
+
+   ```shell
+   git show --no-patch --format=fuller <commit-sha>
+   git diff-tree --root --no-commit-id -r -m --raw <commit-sha>
+   git ls-tree -r -l <commit-sha>
+   git count-objects -vH
+   ```
+
+   `diff-tree` lists changes, including separate comparisons for merge parents; `ls-tree` reports blob sizes in the resulting tree. Inspect a specific blob with `git cat-file -s <blob-sha>`. Deleted paths do not have a new blob. Blob sizes, duplicate blobs, compression, delta reuse, and objects already present on the remote affect the resulting pack differently. In particular, `size-pack` is the size of local pack files for the repository, **not** the size of one commit or of GEI's next push.
+5. Decide with the repository owner whether the problem is cumulative history, an oversized individual commit, or unwanted large files in history. If the evidence is inconclusive, reproduce in a trial and consult GitHub Support rather than assuming a particular commit is the cause.
+
+#### Choose a remediation
+
+* **Cumulative history, without one oversized commit:** For a **direct Git migration**, [GitHub's staged-push procedure](https://docs.github.com/en/get-started/using-git/troubleshooting-the-2-gb-push-limit#splitting-up-a-large-push) pushes intermediate commits before remaining refs; reduce the interval if a stage exceeds the limit. It does not rewrite history. This is a separate Git-only migration, not a way to pre-seed a GEI target: GEI requires a new target repository and also migrates supported PR data and other metadata. If GEI is required, use trial results and engage GitHub Support for a supported GEI path.
+* **One oversized commit, with its content required:** On the test copy, split the commit into smaller commits as described below, provided the affected history can safely be rewritten. A target around 1.5 GiB per batch may leave headroom, but raw file sizes do not guarantee the packed push will be below 2 GiB. Test the actual migration.
+* **Unneeded files in history:** With explicit approval to remove the content, use [GitHub's history-removal guidance](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github#removing-files-from-a-repositorys-history). For an earlier commit, GitHub recommends `git filter-repo`. After installing it, the following example removes a repository-relative path from history in a **fresh test clone**:
+
+  ```shell
+  git filter-repo --invert-paths --path "<path-to-unneeded-file>"
+  ```
+
+  Include additional `--path` arguments for historical names or locations and validate every affected ref. This removes content from the rewritten history and working tree; save any required files outside the clone first. `git filter-repo` may remove the `origin` remote as a safety measure; verify the destination before any publication. Deleting the files in a later commit alone does not remove them from earlier history. For a file in the latest unpushed commit, the linked guide also describes removing it from the index and amending that commit.
+* **Discard all history:** Starting a new repository from the current files is a last-resort, Git-only alternative described in the [2 GiB guidance](https://docs.github.com/en/get-started/using-git/troubleshooting-the-2-gb-push-limit#starting-from-scratch). It loses history and is not equivalent to a GEI migration; require explicit owner acceptance.
+
+#### Split a commit on the test copy
+
+Rewriting changes commit IDs and can affect signed commits and tags, branches, open PRs, links, automation, and other clones. Agree on a freeze, affected refs, permissions, rollback, and collaborator recovery before any production change. A single-branch interactive rebase is appropriate only after confirming the affected commits belong to one branch and there are no subsequent merges; shared or merged history requires a separately designed rewrite across all affected refs. Do not silently flatten merges or leave other branches and tags pointing to the original oversized history.
+
+1. In a clean, fully fetched working clone of the test repository, check out the affected branch. Record its original tip and verify the backup independently. For a non-root, non-merge candidate, start `git rebase -i <commit-sha>^`, mark the candidate `edit`, and save. For a root commit, or if the topology cannot safely be handled this way, stop and develop a separately tested plan.
+2. When rebase stops at the commit, run `git reset HEAD^`. This moves the branch back one commit while retaining the changes in the working tree; it does not keep them staged.
+3. Stage and commit approved groups of paths, including deletions and renames, using `git add -A -- <path>...` followed by `git commit -m "<batch description>"`. Inspect `git diff --cached` and `git status` for each batch. Commit every intended change without including unrelated files.
+4. Run `git rebase --continue` and resolve any conflicts carefully. If the rewrite cannot be completed safely, use `git rebase --abort`; do not delete untracked files to resolve a conflict.
+5. Compare the final tree with the recorded original tip, for example with `git diff --exit-code <original-tip> HEAD`, and verify the new history, all affected refs, and LFS pointers. A matching final tree alone does not prove that intermediate history, metadata, or other branches are correct.
+6. Publish only to the approved **test** branch. Verify the remote and record its current branch SHA, then use an explicit lease to avoid overwriting a concurrent change:
+
+   ```shell
+   git push --force-with-lease=refs/heads/<branch>:<expected-remote-sha> origin HEAD:refs/heads/<branch>
+   ```
+
+   A rejected lease or branch policy is a stop signal: investigate and obtain any required approval instead of forcing through it. Do not use IDE sync or merge the old history back into the rewritten branch.
+
+#### Retry and cut over
+
+1. Run a GEI trial from the remediated test repository into a **new, unused** test target. Add the Data Residency `--target-api-url` when applicable. Check final status and migration logs, not just submission:
+
+   ```shell
+   gh ado2gh migrate-repo --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_PROJECT_NAME>" --ado-repo "<TEST_ADO_REPO>" --github-org "<TEST_GITHUB_ORG>" --github-repo "<NEW_TEST_REPO>"
+   ```
+
+2. Validate content, branch and tag reachability, default branch, LFS payloads, and applicable PR and policy outcomes. A copied ADO repository may not carry the original PRs or policies, so a successful copy-based trial does not validate their production migration. If the same error remains, investigate other commits or refs and repeat the trial; contact GitHub Support if needed.
+3. Before production, obtain explicit owner sign-off on the chosen source, data and PR impact, rewrite, freeze, recovery plan, and target name. Keep the independent original backup unchanged. A rewritten test copy is not automatically equivalent to the original ADO source for GEI metadata; assess the trade-off before selecting it as a migration source.
+4. If owners approve rewriting the original ADO repository, perform the tested rewrite during the freeze using an approved, ref-specific publication plan and verify the resulting source before running GEI. Coordinate existing clones and outstanding work so old history is not reintroduced; restore temporary permissions afterward. Do not claim the rewritten production repository itself is an untouched rollback copy.
+5. Migrate to an available target, review final status and logs, and perform the [migration validation](#validate-the-migration) and owner sign-off before cutover. GEI does not perform delta migrations; account for any writes made after the snapshot or freeze.
+
 ### Access denied or permission denied
 
 **Issue:** Migration fails due to insufficient permissions.
@@ -630,3 +696,6 @@ Sign in through the identity provider, then open **Settings → Developer settin
 * [Configure IP allow lists](https://docs.github.com/en/migrations/ado/manage-access#configure-ip-allow-lists-on-github)
 * [Migrate repositories from Azure DevOps to GitHub](https://docs.github.com/en/migrations/ado/migrate-your-repositories-from-azure-devops-to-github)
 * [Understand migration scope and limitations](https://docs.github.com/en/migrations/ado/understand-migrations-from-azure-devops-to-github)
+* [Troubleshooting the 2 GiB push limit](https://docs.github.com/en/get-started/using-git/troubleshooting-the-2-gb-push-limit)
+* [About large files and removing files from history](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github#removing-files-from-a-repositorys-history)
+* [GEI Migration Failure — 2GB Pack Size Limit Remediation Runbook, Sreevardhana Vejendla](https://sreehub16.github.io/posts/gei-2gb-push-limit-remediation/)
