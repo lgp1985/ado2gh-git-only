@@ -187,10 +187,34 @@ Review repository size, large files, and history during the trial migration. A l
 ### Update the inventory report
 
 * Filter the ADO repository list based on criteria such as size, priority, and complexity.
-* Add columns for the target GitHub organization, repository name, and repository visibility. Use these headers:
-  - `github_org`
-  - `github_repo`
-  - `gh_repo_visibility`
+* Add and populate the following columns for each repository:
+
+  | CSV column | `gh ado2gh migrate-repo` option | Value |
+  | --- | --- | --- |
+  | `github_org` | `--github-org` | Target GitHub organization name, such as `acme-engineering`; use the organization name, not a URL. |
+  | `github_repo` | `--github-repo` | Name for the new target repository, such as `billing-api`; use the repository name, not `org/repo` or a URL. The target must not already exist. |
+  | `gh_repo_visibility` | `--target-repo-visibility` | Approved target visibility: `private`, `internal`, or `public`. |
+
+`private` limits access to authorized users; `internal` makes the repository readable by enterprise members; `public` makes it accessible on the internet. Confirm that the target enterprise, organization policies, and repository owner allow the selected visibility. See [GitHub repository visibility](https://docs.github.com/en/enterprise-cloud@latest/repositories/creating-and-managing-repositories/about-repositories#about-repository-visibility).
+
+The `gh ado2gh migrate-repo` command defaults to `private` when the visibility option is omitted. The factory scripts pass the CSV value explicitly, so populate it for every row rather than relying on that CLI default. Check the installed extension's options with `gh ado2gh migrate-repo --help`.
+
+For example, the following shows the six required fields used by the [reviewed factory scripts](https://github.com/Azure/cloud-accelerate-factory/blob/8e2811d798fa9e1f866bde1a99f2b812785d61bd/GITHUB/ADO-GITHUB/Migration-ADO-GITHUB.zip). Keep any other inventory columns needed for planning:
+
+```csv
+org,teamproject,repo,github_org,github_repo,gh_repo_visibility
+ado-example,Finance,billing-service,acme-engineering,billing-api,private
+```
+
+For that row, the corresponding migration command is:
+
+```shell
+gh ado2gh migrate-repo --ado-org "ado-example" --ado-team-project "Finance" --ado-repo "billing-service" --github-org "acme-engineering" --github-repo "billing-api" --target-repo-visibility "private"
+```
+
+For GitHub Enterprise Cloud with Data Residency, also specify `--target-api-url "https://api.SUBDOMAIN.ghe.com"`. This command is illustrative; verify the source, target, permissions, and migration approval before running it.
+
+The reviewed Bash and PowerShell scripts read CSV columns by **header name** and pass the values to `gh`; `gh ado2gh migrate-repo` itself does not read this CSV. In the reviewed PowerShell script's debug message, `--github-org {4}`, `--github-repo {5}`, and `--target-repo-visibility {7}` are format-string placeholders for these three values. They are **not** CSV column positions or literal CLI arguments; `{6}` represents the target API URL. Script versions may differ, so verify the downloaded scripts before using them.
 
 ### Download the Azure DevOps-to-GitHub migration scripts
 
