@@ -7,8 +7,8 @@
 | **Document Item** | **Current Value** |
 | Document Title | ADO to GitHub Migration Using GEI |
 | Program | Cloud Accelerate Factory – ADO to GitHub Migration |
-| Date Last Modified | 05-May-2026 |
-| Date Last Reviewed |  |
+| Date Last Modified | 25-Nov-2026 |
+| Date Last Reviewed | 25-Nov-2026 |
 | Status | N/A |
 | Document Description | This document outlines the step-by-step process for migration repositories from ADO to GitHub using GitHub Enterprise Importer (GEI) |
 
@@ -18,16 +18,38 @@
 
 This document is to provide detailed procedure/steps to migrating source code repositories from Azure DevOps to GitHub using GitHub Enterprise Importer (GEI) tool.
 
+## Supported scope and customer responsibilities
+
+* This runbook covers **Azure DevOps Cloud** to a **GitHub Enterprise Cloud organization**, on GitHub.com or GHE.com. It does not cover Azure DevOps Server as a source or GitHub Enterprise Server as a destination.
+* GitHub Enterprise Cloud with Enterprise Managed Users (EMU) and non-EMU GitHub Enterprise Cloud are supported targets. GHE.com with data residency requires EMU. GEI can also use GitHub Enterprise Server as a **source** through a different migration workflow; that is not the ADO workflow described here.
+* The customer designs and provisions the target enterprise, organizations, identity, and governance. The Migration Factory accelerates and orchestrates migration into that environment; engage a GitHub SME separately when organization design is needed.
+* Azure DevOps uses **organization → project → repository**; GitHub uses **enterprise → organization → repository**. An ADO project does not automatically require its own GitHub organization. Agree the repository and team mapping with the customer before migration.
+
+## Migration data and customer actions
+
+This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migration scope](https://docs.github.com/en/migrations/ado/understand-migrations-from-azure-devops-to-github) and review each repository's migration log.
+
+| ADO object or data | GEI behavior | Customer action |
+| --- | --- | --- |
+| Git source, branches, tags, and commit history | Migrated as Git source, subject to GEI limits. | Verify expected refs, history, and the default branch. |
+| Pull requests and PR user history | Migrated, including supported work-item links and attachments. Open PRs are not a technical blocker. | Review PR state, content, and migration warnings; resolve or close open PRs beforehand where practical. Reclaim mannequins when appropriate. |
+| Repository-scoped branch policies | Some are migrated; user-scoped and cross-repository policies are excluded. | Compare each source policy with the resulting GitHub protection or ruleset. Confirm conversions in a trial and recreate gaps; do not assume a one-to-one mapping. |
+| Repository permissions | ADO permissions are not migrated. ADO2GH may create project-based Maintainers and Admins teams, but they are not a copy of the source access model. | Review team membership and repository access; configure and test the intended permissions. |
+| Git LFS | Git-tracked pointers migrate with the repository; LFS objects do not. | Transfer LFS objects separately and verify that the payloads are available. |
+| Azure Pipelines | Pipeline definitions are not converted to GitHub Actions by repository migration. | Keep the pipeline in ADO and rewire its repository connection if required; validate triggers and builds. |
+| Azure Boards work items and other ADO services | Work items, pipeline definitions, artifacts, test plans, releases, and dashboards remain in ADO. Work-item links on migrated PRs are included. | Configure and validate integrations or plan a separate migration for these services. |
+
 # Generate PAT Tokens
 
 ## GitHub PAT Token
 
-* Create a GitHub Personal Access Token with scope as below
-  + repo (full control)
-  + workflow
-  + admin:org (full control)
-  + user (read access)
-* Refer [**section-8**](#_Reference) for documentation
+* The identity using the token must be a **target organization owner** or have the **migrator role** granted by an organization owner. Token scopes alone do not grant that role.
+* Create a GitHub **personal access token (classic)**. GEI does not accept a fine-grained PAT; confirm the target organization permits classic PATs.
+* For repository migration and migration logs, use the scopes appropriate to the identity:
+  + Organization owner: `repo`, `workflow`, and `admin:org`.
+  + Migrator: `repo`, `workflow`, and `read:org`.
+* Only an organization owner can reclaim mannequins. Additional factory scripts and integrations can require different permissions; verify those separately.
+* Refer to [Manage access](https://docs.github.com/en/migrations/ado/manage-access) for current requirements.
 * **For Azure Boards integration**, the GitHub PAT must have the following scopes:
   + admin:repo\_hook
   + user:email
@@ -36,15 +58,13 @@ This document is to provide detailed procedure/steps to migrating source code re
 
 ***Note:*** *Use a dedicated GitHub PAT (GH\_PAT) for Azure Boards integration. Avoid reusing the GitHub PAT used for migration activities.*
 
-* If GitHub Enterprise Cloud (including Data Residency) uses SSO with SAML enforcement, ensure that the GitHub Personal Access Token (PAT) used for migration is authorized for SSO access to the target organization.
-  + Login to GitHub Cloud with Data Residency go to Settings -> Personal access tokens -> Tokens (classic)]
-  + In the token, which was created for migration activity, click on "Configure SSO" and select "Authorize" for the account that was used for creating PAT
+* If the target organization uses SAML SSO or requires linked-identity authorization, authenticate through the identity provider and authorize the classic PAT for the **target organization**: **Settings → Developer settings → Personal access tokens → Tokens (classic) → Configure SSO → Authorize**. This is separate from selecting scopes and obtaining the owner/migrator role. Follow the [SSO authorization guide](https://docs.github.com/en/authentication/authenticating-with-single-sign-on/authorizing-a-personal-access-token-for-use-with-single-sign-on) if the option is not visible.
 
 ## ADO PAT Token
 
-* The Azure DevOps personal access token (PAT) with full access to generate the inventory report.
-  + Refer [**section-8**](#_Reference) for documentation
-* The scopes below are required for Azure DevOps personal access token (PAT) for performing migration:
+* For the GEI repository migration itself, GitHub documents `Code (Read)`, `Identity (Read)`, and `Work Items (Read)`. The PAT's identity must also be able to read the source repositories.
+* GitHub recommends a full-access ADO PAT for the optional inventory report. Obtain approval and use a separate, short-lived token rather than broadening the migration token unnecessarily. See [Manage access](https://docs.github.com/en/migrations/ado/manage-access).
+* The following broader scopes are listed for the factory scripts and additional operations. Verify which steps actually need them and grant only the approved access:
   + Analytics (Read)
   + Build (Read)
   + Code (Read); Code (Full); Code (Status) - require full access for ADO repo disable
@@ -80,7 +100,7 @@ This document is to provide detailed procedure/steps to migrating source code re
 * For GitHub Enterprise Cloud **without Data Residency**:
   + gh auth login --hostname github.com
 * For GitHub Enterprise Cloud **with Data Residency**:
-  + gh auth login --hostname <github-dr-host>
+  + `gh auth login --hostname <github-dr-host>`
 
 ## Install gh-ado2gh Extension
 
@@ -96,40 +116,44 @@ As a part of pre-migration steps, below activities need to be performed to suppo
 
 ## Configuration of IP allow lists
 
-* The customer should configure the allowed IP list as per their setup. If not done yet, refer to [**section-8**](#_Reference)of the documentation for guidance
+* The customer should configure the allowed IP list as per their setup. Refer to [Reference](#reference) for guidance.
 
 ## GitHub Governance considerations
 
-* It is recommended to avoid configuring organization-level rules, policies, or enforcement settings in GitHub until the migration is complete.
-* If governance controls are required, they should be implemented post-migration to prevent potential conflicts or migration failures, such as branch protection rules blocking data import or pipeline execution.
+* Review the customer's existing security controls before migration. Organization or enterprise rulesets can block imported history.
+* Where necessary and approved, add **Repository migrations** to the bypass list of each applicable ruleset rather than disabling governance broadly. The bypass applies during migration; verify the rules and intended enforcement after migration. See [Manage access](https://docs.github.com/en/migrations/ado/manage-access#allow-migrations-to-bypass-repository-rulesets).
 
 ## Set PAT Tokens
 
-* Set PAT Tokens
-  + In Bash
-    - export ADO\_PAT="your-ado-pat-token"
-    - export GH\_PAT="your-github-pat-token"
+Provision `ADO_PAT` and `GH_PAT` in the process environment using the customer's approved secret mechanism. Do not put PAT values in command arguments, shell history, files, or logs. Configure the following **non-secret** variables for the factory scripts; `GITHUB_TYPE` and `GITHUB_API_URL` are script settings, not substitutes for the CLI's `--target-api-url` option.
 
-# For GitHub Enterprise Cloud without Data Residency
+For GitHub.com:
 
-* + - export GITHUB\_TYPE="GitHub"
+```bash
+export GITHUB_TYPE="GitHub"
+export GH_HOST="github.com"
+```
 
-# For GitHub Enterprise Cloud with Data Residency
+```powershell
+$env:GITHUB_TYPE = "GitHub"
+$env:GH_HOST = "github.com"
+```
 
-* + - export GITHUB\_TYPE="GitHubDR"
-    - export GITHUB\_API\_URL="https://api.SUBDOMAIN.ghe.com"
-  + In PowerShell
-    - $env:ADO\_PAT = "your-ado-pat-token"
-    - $env:GH\_PAT = "your-github-pat-token"
+For GHE.com with data residency, replace `SUBDOMAIN` with the enterprise subdomain:
 
-# For GitHub Enterprise Cloud without Data Residency
+```bash
+export GITHUB_TYPE="GitHubDR"
+export GITHUB_API_URL="https://api.SUBDOMAIN.ghe.com"
+export GH_HOST="SUBDOMAIN.ghe.com"
+```
 
-* + - $env:export GITHUB\_TYPE="GitHub"
+```powershell
+$env:GITHUB_TYPE = "GitHubDR"
+$env:GITHUB_API_URL = "https://api.SUBDOMAIN.ghe.com"
+$env:GH_HOST = "SUBDOMAIN.ghe.com"
+```
 
-# For GitHub Enterprise Cloud with Data Residency
-
-* + - $env:export GITHUB\_TYPE="GitHubDR"
-    - $env:GITHUB\_API\_URL="https://api.SUBDOMAIN.ghe.com"
+Authenticate `gh` to the same hostname and verify that each script and integration supports the selected target.
 
 ## Generate Inventory Report
 
@@ -147,7 +171,7 @@ As a part of pre-migration steps, below activities need to be performed to suppo
 
 ## Analyzing Repository sizes and complexity
 
-* Refer to [**section-8**](#_Reference) of the documentation for limitations of GitHub
+* Refer to [Reference](#reference) for GitHub limitations.
 
 ## Update Inventory Report
 
@@ -159,20 +183,20 @@ As a part of pre-migration steps, below activities need to be performed to suppo
 
 ## Azure DevOps to GitHub migration scripts
 
-* Download Bash and PowerShell Scripts for GitHub Enterprise Cloud **without Data Residency** from the below link
+* Download the factory Bash and PowerShell scripts from the link below. Before using a particular version with data residency, test that the migration, validation, and integration steps all use the intended GHE.com host; support for the GEI target alone does not establish support for every script or extension.
 
 <https://github.com/Azure/cloud-accelerate-factory/blob/dev/GITHUB/ADO-GITHUB/Migration-ADO-GITHUB.zip>
 
 ## Migration Readiness Check
 
-* The script validates whether a repository in an ADO project is ready for migration. It checks Active Pull Requests and Running Pipelines in the selected repos
+* The readiness script reports active pull requests and running or queued pipelines in the selected repositories. Review the findings with the repository owners and agree how to handle them before the freeze.
+* **Open or closed PRs can be migrated.** An open PR is not a GEI migration blocker. Resolving or closing open PRs where practical is a governance recommendation, not a prerequisite; assess the impact on developers and the target's permissions.
 * Run the script
   + In Bash
     - ./1\_migration\_readiness\_check.sh
   + In PowerShell
     - ./1\_migration\_readiness\_check.ps1
-* Abandoned pull request script
-  + az repos pr update --id <PR Id> –-status abandoned
+* Only with the PR owner's approval, an unwanted PR can be abandoned using `az repos pr update --id <PR_ID> --status abandoned`. Do not abandon PRs solely to satisfy migration tooling.
 
 ## Migrator role
 
@@ -192,19 +216,21 @@ As a part of pre-migration steps, below activities need to be performed to suppo
 ## Checklist before Migration
 
 * Environment Verification
-  + GitHub organization configured
-  + Teams and permissions set
-  + Security controls active
+  + Supported GitHub Enterprise Cloud organization already configured
+  + Operator is an organization owner or approved migrator; PAT scopes and applicable SSO authorization verified
+  + Target repository name and visibility approved; **the target repository does not already exist**
+  + Teams, permissions, and security controls reviewed
 * Communication
   + Stakeholders notified 24 or 48 hours prior
   + Migration window scheduled
   + Support channels established
   + Rollback procedures documented
 * Source Environment
-  + Repository freeze implemented
+  + Open PRs and active pipelines reviewed; source freeze and cutover window agreed
   + Final backup completed
   + Migration tools tested
   + Network connectivity verified
+  + Migration-data matrix and validation responsibilities reviewed
 
 ## Migration Order Strategy
 
@@ -220,6 +246,15 @@ As a part of pre-migration steps, below activities need to be performed to suppo
   + Application repositories
   + Critical production repositories
 
+## Source freeze and cutover
+
+1. Agree and announce a production freeze window with repository and pipeline owners. Stop pushes, merges, branch/tag changes, and automation that writes to the source; keep the ADO repository **readable** by GEI and the validation tools.
+2. Record the final source baseline, including default branch, expected refs, and relevant PRs, and keep an approved backup. Prefer restricting write access to disabling the repository before migration: disabling it can also prevent migration and validation reads.
+3. Migrate to a **new** target repository. GEI creates the repository; do not pre-create it. Validate the result and obtain repository-owner sign-off before directing developers and integrations to GitHub.
+4. Keep the ADO source read-only for the agreed retention/rollback period. Disable it only after validation and cutover if the customer approves and the rollback plan permits it.
+
+The factory's GEI flow is a one-time migration, **not an incremental synchronization service**. Changes made during or after migration are not automatically copied. If the freeze is broken, stop cutover and agree with the customer whether to reconcile the missing changes manually or repeat the migration to a new available target. Preserve and assess any changes already made on GitHub; deleting an existing target requires explicit approval and an appropriate backup. See [GitHub's migration guidance](https://docs.github.com/en/migrations/ado/migrate-your-repositories-from-azure-devops-to-github).
+
 ## Execute Migration
 
 * Start the migration by running below command
@@ -228,21 +263,26 @@ As a part of pre-migration steps, below activities need to be performed to suppo
   + In PowerShell
     - ./2\_migration.ps1
 
+The scripts submit and monitor migration requests; once accepted, GitHub's backend performs the migration. Increasing the operator VM's CPU does not directly accelerate that backend work, although local or network problems can still affect submission and other local steps.
+
+Submitting many repositories does **not** mean all are migrating at once. GitHub controls service-side concurrency and may queue jobs; launching more scripts does not guarantee more active migrations. Do not promise a fixed concurrency number from an anecdotal observation: confirm current service limits with GitHub and use trial runs to estimate batch timing.
+
 ## Migration Check Status
 
 * After executing migrations, it’s critical to monitor the progress and validate completion for each repository. This section outlines how to check migration status using the GitHub CLI and how to install and run a monitoring tool for real-time visibility.
+* A migration ID confirms submission, not success. If using `--queue-only`, wait for the final status separately. Review the **Migration Log** in each destination repository for warnings and failures.
 
 1. **Check Migration Status by Migration ID**
    * For GitHub Enterprise Cloud **without Data Residency**:
-     + gh ado2gh wait-for-migration --migration-id <migration-id>
+     + `gh ado2gh wait-for-migration --migration-id <migration-id>`
    * GitHub Enterprise Cloud **with Data Residency**:
-     + gh ado2gh wait-for-migration --migration-id <migration-id> --target-api-url "https://api.SUBDOMAIN.ghe.com"
+     + `gh ado2gh wait-for-migration --migration-id <migration-id> --target-api-url "https://api.SUBDOMAIN.ghe.com"`
 2. **Monitor migrations with GitHub Extension (**[**gh-migration-monitor**](https://github.com/mona-actions/gh-migration-monitor/tree/main)**)**
    * For GitHub Enterprise Cloud **without Data Residency**:
      + Install the Extension
        - gh extension install mona-actions/gh-migration-monitor
-     + Launch the Monitor
-       - gh migration-monitor --organization "{github-org}" --github-token "your-github-pat-token"
+     + Provision `GHMM_GITHUB_TOKEN` using the approved secret mechanism, then launch the monitor without putting the token in a command argument:
+       - gh migration-monitor --organization "{github-org}"
    * GitHub Enterprise Cloud **with Data Residency**:
      + Migration-monitor extension is not supported in GitHub Cloud with Data Residency.
 
@@ -252,10 +292,21 @@ As a part of pre-migration steps, below activities need to be performed to suppo
   + In Bash
     - ./3\_post\_migration\_validation.sh
   + In PowerShell
-    - ./ 3\_post\_migration\_validation.ps1
-* For **GitHub Enterprise Cloud with Data Residency**, ensure the GitHub CLI is authenticated against the Data Residency hostname before running post‑migration validation scripts.
+    - ./3\_post\_migration\_validation.ps1
+* For **GitHub Enterprise Cloud with Data Residency**, ensure the GitHub CLI is authenticated against and uses the Data Residency hostname before running post-migration validation scripts. Validate the downloaded script's host support in a trial.
 * To authenticate GitHub CLI against DR hostname use below command:
-  + gh auth login --hostname <github-dr-host>
+  + `gh auth login --hostname <github-dr-host>`
+
+### What the factory validator checks
+
+The following describes the Bash and PowerShell validators in the [reviewed factory archive revision](https://github.com/Azure/cloud-accelerate-factory/blob/8e2811d798fa9e1f866bde1a99f2b812785d61bd/GITHUB/ADO-GITHUB/Migration-ADO-GITHUB.zip). Other versions can differ; inspect the downloaded script and its output before relying on these thresholds.
+
+* The scripts compare the **returned** branch names and counts and print the source and target default branch names. Review differences and ensure the API responses cover the expected branches.
+* If both returned branch counts are **10 or fewer**, they check commit counts and latest commit SHA for each source branch also present on GitHub.
+* If either returned branch count is **greater than 10**, they check commit count and latest SHA for **only the GitHub default branch**, provided it exists on both sides. They do not sample 10 branches. A missing branch is logged and skipped for commit/SHA comparison.
+* These checks do not compare every commit identity or establish PR, policy, permission, tag, or LFS-object parity. Review warnings, migration logs, and the remaining data separately before sign-off.
+
+For a deeper Git-only comparison, this repository's separate [Compare-GitRepositories.ps1](../scripts/Compare-GitRepositories.ps1) compares branch and tag refs, reachable commit identities, default branch, and LFS pointers across temporary mirror clones. It requires Git, Git LFS, and approved source/target read access. It does **not** verify LFS payload availability or PR and policy metadata; it is not the factory archive's validator.
 
 ## Limitations in migration
 
@@ -264,6 +315,10 @@ As a part of pre-migration steps, below activities need to be performed to suppo
 ## Azure DevOps Pipeline & Boards Integration
 
 ### Pipeline Rewiring
+
+Repository migration does **not** convert an Azure Pipeline into GitHub Actions. The existing pipeline remains in Azure DevOps; rewiring changes its repository connection to the migrated GitHub repository. A YAML pipeline file is Git content, but its ADO pipeline definition, service connection, triggers, and permissions still need review.
+
+Rewiring changes an existing ADO pipeline. Obtain approval, record the original repository connection and trigger settings, and test with a dedicated non-production pipeline before changing production. The walkthrough below uses a YAML pipeline; validate classic-pipeline compatibility and UI-defined triggers separately with the specific extension version before relying on them.
 
 * The App called ‘Azure Pipelines’ to be installed in the target GitHub org:
   + Install the Azure Pipelines app from the GitHub Marketplace.
@@ -275,20 +330,32 @@ As a part of pre-migration steps, below activities need to be performed to suppo
   + After the app is installed, it redirects to the Azure DevOps pipeline creation widget, where you must select the repository to activate the service connection.
   + After selecting the repository, you will be redirected to Azure DevOps, where you must choose the appropriate organization and project.
   + A new pipeline wizard will open. Select a repository, and it will proceed to the Configure Pipeline page. Users can safely exit the configuration screen.
-  + Configure Azure Pipelines to include all the repositories.
-* Go to Project Settings à Service Connections and open the newly created Service Connection and note the Service Connection ID. This ID will be used while executing pipeline rewire command
+  + Grant the app access to the approved repositories.
+* Go to Project Settings → Service Connections and open the newly created service connection. Record its ID for the rewire command and verify that the pipeline is authorized to use it.
 
 ***Note:*** *To share the Service Connection across different projects, select Security and open Project Permissions, where you will have the option to share it with multiple projects.*
 
 * Run the command below to rewire pipelines to **GitHub Enterprise Cloud without Data Residency**
 
-gh ado2gh rewire-pipeline --ado-org "<ADO\_ORG\_NAME>" --ado-team-project "<ADO\_PROJECT\_NAME>" --ado-pipeline "<ADO\_PIPELINE\_NAME>" --github-org "<GITHUB\_ORG\_NAME>" --github-repo "<GITHUB\_REPO\_NAME>" --service-connection-id "<SERVICE\_CONNECTION\_ID>"
+```shell
+gh ado2gh rewire-pipeline --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_PROJECT_NAME>" --ado-pipeline "<ADO_PIPELINE_NAME>" --github-org "<GITHUB_ORG_NAME>" --github-repo "<GITHUB_REPO_NAME>" --service-connection-id "<SERVICE_CONNECTION_ID>"
+```
 
 * Run the command below to rewire pipelines to **GitHub Enterprise Cloud with Data Residency**
 
-gh ado2gh rewire-pipeline --ado-org "<ADO\_ORG\_NAME>" --ado-team-project "<ADO\_PROJECT\_NAME>" --ado-pipeline "<ADO\_PIPELINE\_NAME>" --github-org "<GITHUB\_ORG\_NAME>" --github-repo "<GITHUB\_REPO\_NAME>" --service-connection-id "<SERVICE\_CONNECTION\_ID>" --target-api-url <https://api.SUBDOMAIN.ghe.com>
+```shell
+gh ado2gh rewire-pipeline --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_PROJECT_NAME>" --ado-pipeline "<ADO_PIPELINE_NAME>" --github-org "<GITHUB_ORG_NAME>" --github-repo "<GITHUB_REPO_NAME>" --service-connection-id "<SERVICE_CONNECTION_ID>" --target-api-url "https://api.SUBDOMAIN.ghe.com"
+```
 
-* ***Note:*** *GEI can also rewire Classic pipelines.*
+#### Pipeline demonstration and acceptance
+
+1. Prepare an approved sandbox ADO repository and a dedicated YAML pipeline with a harmless build and no production deployment credentials. Record its source, YAML path, default branch, triggers, service connection, and a successful baseline build.
+2. Migrate the sandbox repository to a new GitHub target and verify its Git content. Install/configure the Azure Pipelines app for that target and obtain an approved service connection.
+3. Run the appropriate `rewire-pipeline` command above **only for the sandbox pipeline**. In ADO, confirm the pipeline now points to the intended GitHub organization, repository, branch, YAML path, and service connection.
+4. Run the pipeline manually, then make an approved test push and open a test PR in the sandbox. Verify CI and PR triggers, build results, and the GitHub status check. Do not assume trigger settings were preserved; correct and retest any differences.
+5. Record the results and owner sign-off. If the demo fails, restore the saved source connection and trigger configuration under the pipeline owner's approved rollback procedure, then verify the pipeline again. Apply the same assessment and approval separately before production rewiring.
+
+See [Connect Azure Pipelines to GitHub](https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/github) for integration and trigger details.
 
 ### Azure Boards Integration
 
@@ -296,7 +363,7 @@ gh ado2gh rewire-pipeline --ado-org "<ADO\_ORG\_NAME>" --ado-team-project "<ADO\
    * Azure Boards integration can be configured using one of the following approaches:
 2. **<u>Using CLI integration</u>**
 
-* This approach uses the integrate-boards command to create the GitHub connection and integrate the repository with Azure Boards. For this method, the required PAT permissions must be configured as described in the [GH\_PAT](#_GitHub_PAT_Token) and [ADO\_PAT](#_ADO_PAT_Token) section.
+* This approach uses the integrate-boards command to create the GitHub connection and integrate the repository with Azure Boards. For this method, the required PAT permissions must be configured as described in the [GH\_PAT](#github-pat-token) and [ADO\_PAT](#ado-pat-token) sections.
 * Run the below command to integrate with Azure boards
 
 gh ado2gh integrate-boards --ado-org "{ado\_org}" --ado-team-project "{ado-team-project}" --github-org "{github-org}" --github-repo "{github-repo}"
@@ -330,6 +397,8 @@ gh ado2gh integrate-boards --ado-org "{ado\_org}" --ado-team-project "{ado-team-
 
 ## User Identity Mapping (Mannequins)
 
+Only a target organization owner can reclaim mannequins; a migrator must ask an owner to perform this step.
+
 1. For GitHub Enterprise Cloud **without Data Residency:**
 
 * Generate Mannequin CSV for Organization:
@@ -356,16 +425,16 @@ gh ado2gh integrate-boards --ado-org "{ado\_org}" --ado-team-project "{ado-team-
    2. **Branches Present**: All expected branches are visible (main, develop, feature branches)
    3. **Commit History**: Git history appears complete and accurate
    4. **Files and Folders**: All source code files and directories are present
-   5. **Tags and Releases**: Release tags and release notes migrated correctly
+   5. **Tags**: Expected Git tags are present. ADO release definitions remain in ADO and require separate validation.
    6. **README and Documentation**: Repository documentation displays properly
 3. Local Development Setup
    1. **Clone Repository**: Successfully clone repository to local machine using git clone command
 
-git clone https://[ github-host]/[org]/[repo].git
+`git clone https://<github-host>/<org>/<repo>.git`
 
 * 1. **Remote URLs Updated:** Update existing local repositories
 
-git remote set-url origin https://[ github-host]/[org]/[repo].git
+`git remote set-url origin https://<github-host>/<org>/<repo>.git`
 
 git remote -v # Verify new URL
 
@@ -373,7 +442,7 @@ git remote -v # Verify new URL
   2. **Branch Checkout**: Can switch between different branches locally
 
 1. Workflow Verification
-   1. **Create Branch**: Can create and push new feature branches
+   1. **Create Branch**: Can create and push new feature branches. Run this test only in an approved sandbox or with explicit repository-owner approval; do not merge test content without review.
 
 git checkout -b test-migration-verification
 
@@ -399,8 +468,11 @@ git push origin test-migration-verification
 
 ## Disable ADO Repo
 
-1. To disable the repo in ADO, execute the command below.
-   1. gh ado2gh disable-ado-repo --ado-org $ADO\_ORG\_NAME --ado-team-project $project --ado-repo $ADO\_REPO-NAME
+Only after migration validation and cutover, and with customer approval, disable the source repository if this is compatible with the retention and rollback plan. Do not use this command as the pre-migration write freeze: validation and migration still need source read access.
+
+```shell
+gh ado2gh disable-ado-repo --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_PROJECT_NAME>" --ado-repo "<ADO_REPO_NAME>"
+```
 
 ## Setup Remote Repo
 
@@ -416,7 +488,8 @@ git push origin test-migration-verification
       1. Verify GitHub token permissions
       2. Verify Azure DevOps token
       3. Update token scopes if needed
-      4. Ensure authentication is performed against the correct GitHub Enterprise Cloud hostname (Data Residency hostname if applicable)
+      4. Confirm the GitHub identity is an organization owner or approved migrator and the PAT is SSO-authorized for the target organization where required.
+      5. Ensure authentication is performed against the correct GitHub Enterprise Cloud hostname (Data Residency hostname if applicable)
 
 ## Mannequin Resolution
 
@@ -432,18 +505,19 @@ git push origin test-migration-verification
 
 * + 1. Apply Mapping using the command below
 
-gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv-file mannequins.csv --skip-invitation
+gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv mannequins.csv --skip-invitation
 
 Note: For GitHub Enterprise Cloud with Data Residency (DR),ensure the command is executed against the appropriate GitHub Enterprise Cloud Data Residency API endpoint.
 
-gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv-file mannequins.csv --skip-invitation --target-api-url https://api.SUBDOMAIN.ghe.com
+gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv mannequins.csv --skip-invitation --target-api-url https://api.SUBDOMAIN.ghe.com
 
 ## Repository Migration failed with timeout
 
 1. **Issue:**There may be an issue with GitHub that is causing this issue
    1. **Solution:**
-      1. Retry the migration steps
-      2. If it fails again, check GitHub Status
+      1. Check the migration ID and final status first; a queued or in-progress job should not be submitted again.
+      2. Review the migration log and check GitHub Status.
+      3. If the job failed, inspect any partial target and agree on an available target and retry plan with the customer. Do not delete or overwrite a target automatically.
 
 <https://www.githubstatus.com>
 
@@ -465,28 +539,23 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv-file mannequins.cs
 
 1. **Issue:** Target repository name conflicts
    1. **Solution:**
-      1. Check if repository exists
-      2. Option 1: Use different name
-      3. Option 2: Delete existing repository (CAUTION)
-      4. Option 3: Archive existing repository first
+      1. Confirm whether the target repository already exists and choose an available name for the GEI migration.
+      2. Archiving an existing repository does **not** free its name. Do not delete it unless its owner explicitly approves and required data has been preserved.
 
 ## Failed to Migrate pull requests
 
 1. **Issue**: Pull requests fail to migrate properly
    1. **Solution:**
-      1. Verify user mappings and permissions
-      2. Check for mannequin users causing PR issues
-      3. Create user mapping CSV
-      4. Apply user mapping before migration
-      5. Alternative: Migrate repositories first, then handle mannequins
+      1. Review the repository's migration log and verify source access and the reported PR warnings.
+      2. After migration, have an organization owner review and reclaim mannequins where appropriate. Mannequin reclamation is a post-migration identity task, not a prerequisite for migrating open PRs.
+      3. If data remains missing, agree on manual remediation or a new migration target before retrying.
 
 ## Branch Protection rule conflicts
 
-1. **Issue:**Pull Migration fails due to branch protection conflicts
+1. **Issue:** Migration fails due to ruleset or branch-protection conflicts
    1. **Solution:**
-      1. Temporarily remove protection for migration
-      2. Perform migration
-      3. Restore branch protection after migration
+      1. Identify the conflicting control from the migration log. For applicable organization or enterprise rulesets, use the approved **Repository migrations** bypass described in [GitHub Governance considerations](#github-governance-considerations).
+      2. Obtain owner approval for any other narrowly scoped temporary change. Verify the intended protections after migration; do not disable controls broadly.
 
 ## PowerShell Execution Policy
 
@@ -499,13 +568,13 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv-file mannequins.cs
 1. **Issue:**If critical issues arise during migration
    1. **Solution:**
       1. **Immediate Actions**
-         1. Stop current migrations
+         1. Pause new migration submissions and assess any active migrations
          2. Notify stakeholders
          3. Assess impact scope
       2. **Rollback**
-         1. Delete problematic GitHub repositories
-         2. Restore Azure DevOps access/repository freeze
-         3. Notify teams of rollback
+         1. Preserve and assess any changes already made on GitHub; reconcile them with the source as agreed before reopening ADO for writes.
+         2. Restore Azure DevOps access according to the approved rollback plan and notify teams.
+         3. Do not delete a GitHub repository without explicit owner approval and an appropriate backup.
       3. **Recovery Planning**
          1. Analyze failure cause
          2. Update migration plan
@@ -537,25 +606,25 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv-file mannequins.cs
      1. Check PAT token permission [**Settings -> Personal access tokens -> Tokens (classic)**] at GitHub enterprise/org level
      2. Confirm commands are executed against the correct GitHub Enterprise Cloud or Data Residency API endpoint
 
-## Access issue when granting migrator role for GitHub Cloud DR
+## SSO access issue when granting the migrator role
 
-* **Issue:**When running grant migrator role command for GitHub with Data Residency, it throws error:
+* **Issue:** When granting the migrator role on GitHub.com or GHE.com, the command reports:
 
 **[ERROR]** Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization.
 
 * 1. **Solution:**
-     1. Login to GitHub Cloud with Data Residency go to **Settings -> Personal access tokens -> Tokens (classic)**]
-     2. In the token, which was created for migration activity, click on "Configure SSO" and select "Authorize" for the account that was used for creating PAT
+     1. Sign in through the identity provider, then open **Settings → Developer settings → Personal access tokens → Tokens (classic)** on the correct GitHub hostname.
+     2. For the PAT, choose **Configure SSO → Authorize** for the target organization. The identity granting the migrator role must be an organization owner; the identity running a migration must be an owner or granted migrator.
 
 # Reference
 
-* Azure DevOps to GitHub migration GitHub PAT token details:
+* Azure DevOps and GitHub roles, PAT scopes, and access:
 
-<https://docs.github.com/en/migrations/using-github-enterprise-importer/migrating-from-azure-devops-to-github-enterprise-cloud/managing-access-for-a-migration-from-azure-devops#required-roles-for-github>
+<https://docs.github.com/en/migrations/ado/manage-access>
 
-* Azure DevOps to GitHub migration Azure DevOps PAT token details:
+* Source-to-target organization mapping and repository permissions:
 
-<https://docs.github.com/en/migrations/using-github-enterprise-importer/migrating-from-azure-devops-to-github-enterprise-cloud/managing-access-for-a-migration-from-azure-devops#personal-access-tokens-for-azure-devops>
+<https://docs.github.com/en/migrations/ado/prepare-for-your-migration-from-azure-devops-to-github>
 
 * Configuring IP allowed list:
 
