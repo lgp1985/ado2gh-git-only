@@ -98,7 +98,7 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
 ## Authenticate GitHub
 
 * For GitHub Enterprise Cloud **without Data Residency**:
-  + gh auth login --hostname github.com
+  + `gh auth login --hostname github.com`
 * For GitHub Enterprise Cloud **with Data Residency**:
   + `gh auth login --hostname <github-dr-host>`
 
@@ -106,9 +106,9 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
 
 * Install ADO2GH CLI extension by running the below command
   + For GitHub Enterprise Cloud **without Data Residency**:
-    - gh extension install github/gh-ado2gh
+    - `gh extension install github/gh-ado2gh`
   + For GitHub Enterprise Cloud **with Data Residency**:
-    - gh extension install https://github.com/github/gh-ado2gh
+    - `gh extension install https://github.com/github/gh-ado2gh`
 
 # Pre-Migration
 
@@ -158,16 +158,16 @@ Authenticate `gh` to the same hostname and verify that each script and integrati
 ## Generate Inventory Report
 
 * Execute the command below
-  + gh ado2gh inventory-report --ado-org "your-ado-org"
+  + `gh ado2gh inventory-report --ado-org "your-ado-org"`
 * The inventory report command generates multiple CSV files. The repos.csv file contains repository-related metadata that can be used further.
 
 ## Repository Count by team Project (Optional)
 
 * Execute the command below
   + In Bash
-    - cut -d',' -f2 repos.csv | sort | uniq -c | sort -nr
+    - `cut -d',' -f2 repos.csv | sort | uniq -c | sort -nr`
   + In PowerShell
-    - Import-Csv repos.csv | Select-Object -ExpandProperty teamproject | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($\_.Count) $($\_.Name)" }
+    - `Import-Csv repos.csv | Select-Object -ExpandProperty teamproject | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Count) $($_.Name)" }`
 
 ## Analyzing Repository sizes and complexity
 
@@ -193,18 +193,18 @@ Authenticate `gh` to the same hostname and verify that each script and integrati
 * **Open or closed PRs can be migrated.** An open PR is not a GEI migration blocker. Resolving or closing open PRs where practical is a governance recommendation, not a prerequisite; assess the impact on developers and the target's permissions.
 * Run the script
   + In Bash
-    - ./1\_migration\_readiness\_check.sh
+    - `./1_migration_readiness_check.sh`
   + In PowerShell
-    - ./1\_migration\_readiness\_check.ps1
+    - `./1_migration_readiness_check.ps1`
 * Only with the PR owner's approval, an unwanted PR can be abandoned using `az repos pr update --id <PR_ID> --status abandoned`. Do not abandon PRs solely to satisfy migration tooling.
 
 ## Migrator role
 
 * If the migration is being carried out by a user who is not a GitHub Organization Owner, a GitHub Organization Owner must grant the ‘Migrator’ role to that user before performing the migration using the below command:
   + For GitHub Enterprise Cloud **without Data Residency**:
-    - gh ado2gh grant-migrator-role --github-org GH-ORG-NAME --actor GITHUB-HANDLE --actor-type USER
+    - `gh ado2gh grant-migrator-role --github-org GH-ORG-NAME --actor GITHUB-HANDLE --actor-type USER`
   + For GitHub Enterprise Cloud **with Data Residency**:
-    - gh ado2gh grant-migrator-role --github-org GH-ORG-NAME --actor GITHUB-HANDLE --actor-type USER --target-api-url "https://api.SUBDOMAIN.ghe.com"
+    - `gh ado2gh grant-migrator-role --github-org GH-ORG-NAME --actor GITHUB-HANDLE --actor-type USER --target-api-url "https://api.SUBDOMAIN.ghe.com"`
 * Migrator users need to create GH\_PAT with below scopes (This scope doesn’t have Reclaim mannequin permission)
   + Migrator role:(repo, read:org, workflow)
 * References:
@@ -259,9 +259,9 @@ The factory's GEI flow is a one-time migration, **not an incremental synchroniza
 
 * Start the migration by running below command
   + In Bash
-    - ./2\_migration.sh
+    - `./2_migration.sh`
   + In PowerShell
-    - ./2\_migration.ps1
+    - `./2_migration.ps1`
 
 The scripts submit and monitor migration requests; once accepted, GitHub's backend performs the migration. Increasing the operator VM's CPU does not directly accelerate that backend work, although local or network problems can still affect submission and other local steps.
 
@@ -280,9 +280,9 @@ Submitting many repositories does **not** mean all are migrating at once. GitHub
 2. **Monitor migrations with GitHub Extension (**[**gh-migration-monitor**](https://github.com/mona-actions/gh-migration-monitor/tree/main)**)**
    * For GitHub Enterprise Cloud **without Data Residency**:
      + Install the Extension
-       - gh extension install mona-actions/gh-migration-monitor
+       - `gh extension install mona-actions/gh-migration-monitor`
      + Provision `GHMM_GITHUB_TOKEN` using the approved secret mechanism, then launch the monitor without putting the token in a command argument:
-       - gh migration-monitor --organization "{github-org}"
+       - `gh migration-monitor --organization "{github-org}"`
    * GitHub Enterprise Cloud **with Data Residency**:
      + Migration-monitor extension is not supported in GitHub Cloud with Data Residency.
 
@@ -290,9 +290,9 @@ Submitting many repositories does **not** mean all are migrating at once. GitHub
 
 * Run the script
   + In Bash
-    - ./3\_post\_migration\_validation.sh
+    - `./3_post_migration_validation.sh`
   + In PowerShell
-    - ./3\_post\_migration\_validation.ps1
+    - `./3_post_migration_validation.ps1`
 * For **GitHub Enterprise Cloud with Data Residency**, ensure the GitHub CLI is authenticated against and uses the Data Residency hostname before running post-migration validation scripts. Validate the downloaded script's host support in a trial.
 * To authenticate GitHub CLI against DR hostname use below command:
   + `gh auth login --hostname <github-dr-host>`
@@ -363,10 +363,12 @@ See [Connect Azure Pipelines to GitHub](https://learn.microsoft.com/en-us/azure/
    * Azure Boards integration can be configured using one of the following approaches:
 2. **<u>Using CLI integration</u>**
 
-* This approach uses the integrate-boards command to create the GitHub connection and integrate the repository with Azure Boards. For this method, the required PAT permissions must be configured as described in the [GH\_PAT](#github-pat-token) and [ADO\_PAT](#ado-pat-token) sections.
+* This approach uses the `integrate-boards` command to create the GitHub connection and integrate the repository with Azure Boards. For this method, the required PAT permissions must be configured as described in the [GH\_PAT](#github-pat-token) and [ADO\_PAT](#ado-pat-token) sections.
 * Run the below command to integrate with Azure boards
 
-gh ado2gh integrate-boards --ado-org "{ado\_org}" --ado-team-project "{ado-team-project}" --github-org "{github-org}" --github-repo "{github-repo}"
+```shell
+gh ado2gh integrate-boards --ado-org "{ado_org}" --ado-team-project "{ado-team-project}" --github-org "{github-org}" --github-repo "{github-repo}"
+```
 
 1. **<u>Using GitHub app integration</u>**
 
@@ -402,16 +404,16 @@ Only a target organization owner can reclaim mannequins; a migrator must ask an 
 1. For GitHub Enterprise Cloud **without Data Residency:**
 
 * Generate Mannequin CSV for Organization:
-  + 1. gh ado2gh generate-mannequin-csv --github-org "{github-org}"
+  + 1. `gh ado2gh generate-mannequin-csv --github-org "{github-org}"`
 * Reclaim mannequins by mapping them to the correct GitHub users. (Update the Mannequin CSV with Target User)
-  + 1. gh ado2gh reclaim-mannequin --github-org "{github-org}" --csv $CSV\_FILE --skip-invitation
+  + 1. `gh ado2gh reclaim-mannequin --github-org "{github-org}" --csv $CSV_FILE --skip-invitation`
 
 1. For GitHub Enterprise Cloud **with Data Residency:**
 
 * Generate Mannequin CSV for Organization:
-  + 1. gh ado2gh generate-mannequin-csv --github-org "{github-org}" --target-api-url <https://api.SUBDOMAIN.ghe.com>
+  + 1. `gh ado2gh generate-mannequin-csv --github-org "{github-org}" --target-api-url https://api.SUBDOMAIN.ghe.com`
 * Reclaim mannequins by mapping them to the correct GitHub users. (Update the Mannequin CSV with Target User)
-  + 1. gh ado2gh reclaim-mannequin --github-org "{github-org}" --csv $CSV\_FILE --skip-invitation --target-api-url https://api.SUBDOMAIN.ghe.com
+  + 1. `gh ado2gh reclaim-mannequin --github-org "{github-org}" --csv $CSV_FILE --skip-invitation --target-api-url https://api.SUBDOMAIN.ghe.com`
 
 ## Developer Migration Verification Checklist
 
@@ -428,7 +430,7 @@ Only a target organization owner can reclaim mannequins; a migrator must ask an 
    5. **Tags**: Expected Git tags are present. ADO release definitions remain in ADO and require separate validation.
    6. **README and Documentation**: Repository documentation displays properly
 3. Local Development Setup
-   1. **Clone Repository**: Successfully clone repository to local machine using git clone command
+   1. **Clone Repository**: Successfully clone repository to local machine using `git clone` command
 
 `git clone https://<github-host>/<org>/<repo>.git`
 
@@ -436,7 +438,7 @@ Only a target organization owner can reclaim mannequins; a migrator must ask an 
 
 `git remote set-url origin https://<github-host>/<org>/<repo>.git`
 
-git remote -v # Verify new URL
+`git remote -v` — verify the new URL.
 
 * 1. **Authentication Works**: Can push/pull without authentication issues
   2. **Branch Checkout**: Can switch between different branches locally
@@ -444,15 +446,13 @@ git remote -v # Verify new URL
 1. Workflow Verification
    1. **Create Branch**: Can create and push new feature branches. Run this test only in an approved sandbox or with explicit repository-owner approval; do not merge test content without review.
 
-git checkout -b test-migration-verification
-
-echo "Migration test" >> test-file.txt
-
-git add test-file.txt
-
-git commit -m "Test commit post-migration"
-
-git push origin test-migration-verification
+      ```shell
+      git checkout -b test-migration-verification
+      echo "Migration test" >> test-file.txt
+      git add test-file.txt
+      git commit -m "Test commit post-migration"
+      git push origin test-migration-verification
+      ```
 
 * 1. **Pull Request Creation**: Can create pull requests through GitHub interface
   2. **Code Review Process**: Pull request requires appropriate reviews (if configured)
@@ -477,7 +477,7 @@ gh ado2gh disable-ado-repo --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_P
 ## Setup Remote Repo
 
 1. Please use this command to switch the remote origin from ADO to GitHub
-   1. git remote set-url origin "$GitHub repository url"
+   1. `git remote set-url origin "$GitHub repository url"`
 
 # Troubleshooting Guide
 
@@ -505,11 +505,15 @@ gh ado2gh disable-ado-repo --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_P
 
 * + 1. Apply Mapping using the command below
 
-gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv mannequins.csv --skip-invitation
+```shell
+gh ado2gh reclaim-mannequin --github-org "$GITHUB_ORG" --csv mannequins.csv --skip-invitation
+```
 
 Note: For GitHub Enterprise Cloud with Data Residency (DR),ensure the command is executed against the appropriate GitHub Enterprise Cloud Data Residency API endpoint.
 
-gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv mannequins.csv --skip-invitation --target-api-url https://api.SUBDOMAIN.ghe.com
+```shell
+gh ado2gh reclaim-mannequin --github-org "$GITHUB_ORG" --csv mannequins.csv --skip-invitation --target-api-url https://api.SUBDOMAIN.ghe.com
+```
 
 ## Repository Migration failed with timeout
 
@@ -561,7 +565,7 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv mannequins.csv --s
 
 1. **Issue:**PowerShell script cannot be run on the current system. PowerShell script cannot be loaded. PowerShell script is not digitally signed
    1. **Solution:** Execute the below command:
-      1. Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+      1. `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`
 
 ## Rollback Process
 
@@ -584,9 +588,9 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB\_ORG" --csv mannequins.csv --s
 
 1. To abort or cancel migration process execute below command
    1. For GitHub Enterprise Cloud **without Data Residency:**
-      1. gh ado2gh abort-migration --migration-id "MIGRATION-ID"
+      1. `gh ado2gh abort-migration --migration-id "MIGRATION-ID"`
    2. For GitHub Enterprise Cloud **with Data Residency:**
-      1. gh ado2gh abort-migration --migration-id "MIGRATION-ID" --target-api-url https://api.SUBDOMAIN.ghe.com
+      1. `gh ado2gh abort-migration --migration-id "MIGRATION-ID" --target-api-url https://api.SUBDOMAIN.ghe.com`
 
 ## Issue in installing GitHub Marketplace apps
 
