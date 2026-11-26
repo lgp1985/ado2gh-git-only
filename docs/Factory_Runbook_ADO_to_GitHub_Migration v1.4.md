@@ -111,7 +111,7 @@ Complete the following activities to plan and scope the migration from Azure Dev
 
 ### Configure IP allow lists
 
-Configure the customer's allowed IP list as required. Refer to [References](#references) for guidance.
+Configure the customer's allowed IP list as required. Follow GitHub's [IP allow-list guidance for ADO migrations](https://docs.github.com/en/migrations/ado/manage-access#configure-ip-allow-lists-on-github).
 
 ### GitHub governance considerations
 
@@ -182,7 +182,7 @@ Import-Csv repos.csv |
 
 ### Analyze repository size and complexity
 
-Review repository size, large files, and history during the trial migration. A large repository is not by itself proof that a push will exceed the limit. See [2 GiB push limit](#2-gib-push-limit) for diagnosis and remediation, and [References](#references) for GitHub limitations.
+Review repository size, large files, and history during the trial migration. A large repository is not by itself proof that a push will exceed the limit. See [2 GiB push limit](#2-gib-push-limit) for diagnosis and remediation, and [GitHub's migration limitations](https://docs.github.com/en/migrations/ado/understand-migrations-from-azure-devops-to-github) for supported scope and size limits.
 
 ### Update the inventory report
 
@@ -369,7 +369,7 @@ Install the Azure Pipelines app in the target GitHub organization:
 
 > **Note:** For GitHub Enterprise Cloud with Data Residency, install the Azure Pipelines app from [the GHE.com app page](https://SUBDOMAIN.ghe.com/apps/external-app/azure-pipelines).
 
-1. For GitHub.com, open the [Azure Pipelines app installation page](https://github.com/apps/azure-pipelines/installations/new). Install the app in the target organization and grant it access to the approved repositories. For Data Residency, use the GHE.com app page above.
+1. For GitHub.com, open the [Azure Pipelines app installation page](https://github.com/apps/azure-pipelines/installations/new). Install the app in the target organization and grant it access to the approved repositories. For Data Residency, use the GHE.com app page above. Alternatively, in GitHub navigate to **Organization → Settings → Third-party Access → GitHub Apps → Azure Pipelines**.
 2. The app redirects to Azure DevOps. Select the appropriate organization and project, then select a repository to activate the service connection. When the pipeline wizard reaches the Configure Pipeline page, you can exit without creating another pipeline.
 3. In Azure DevOps, open **Project Settings → Service Connections**, select the new service connection, and record its ID. Verify that the pipeline is authorized to use it.
 
@@ -415,7 +415,7 @@ Configure Azure Boards integration using either the CLI or GitHub App.
 
    > **Note:** For GitHub Enterprise Cloud with Data Residency, install the Azure Boards app from [the GHE.com app page](https://SUBDOMAIN.ghe.com/apps/external-app/azure-boards).
 
-   1. For GitHub.com, open the [Azure Boards app installation page](https://github.com/apps/azure-boards/installations/new) and install the app in the target organization. For Data Residency, use the GHE.com app page above.
+   1. For GitHub.com, open the [Azure Boards app installation page](https://github.com/apps/azure-boards/installations/new) and install the app in the target organization. For Data Residency, use the GHE.com app page above. Alternatively, in GitHub navigate to **Organization → Settings → Third-party Access → GitHub Apps → Azure Boards**.
    2. Click **Configure**, select the Azure DevOps organization and project, and authorize the connection.
    3. Select the repositories to integrate and save the configuration. This creates a **GitHub Connection** in Azure DevOps.
    4. In Azure DevOps, verify the connection under **Project Settings → GitHub Connections**.
@@ -709,7 +709,7 @@ When granting the migrator role on GitHub.com or GHE.com, the command may report
 
 > **Error:** Resource protected by organization SAML enforcement. You must grant your Personal Access token access to this organization.
 
-Sign in through the identity provider, then open **Settings → Developer settings → Personal access tokens → Tokens (classic)** on the correct GitHub hostname. For the PAT, choose **Configure SSO → Authorize** for the target organization. The identity granting the migrator role must be an organization owner; the identity running a migration must be an owner or have the migrator role.
+Sign in through the identity provider, then open [classic token settings on GitHub.com](https://github.com/settings/tokens). Alternatively, on the correct GitHub hostname, navigate to **Settings → Developer settings → Personal access tokens → Tokens (classic)**. For the PAT, choose **Configure SSO → Authorize** for the target organization. The identity granting the migrator role must be an organization owner; the identity running a migration must be an owner or have the migrator role.
 
 ## References
 
