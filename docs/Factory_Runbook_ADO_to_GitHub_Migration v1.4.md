@@ -369,7 +369,7 @@ Install the Azure Pipelines app in the target GitHub organization:
 
 > **Note:** For GitHub Enterprise Cloud with Data Residency, install the Azure Pipelines app from [the GHE.com app page](https://SUBDOMAIN.ghe.com/apps/external-app/azure-pipelines).
 
-1. In GitHub, navigate to **Organization → Settings → Third-party Access → GitHub Apps → Azure Pipelines**, then install the app and grant it access to the approved repositories.
+1. For GitHub.com, open the [Azure Pipelines app installation page](https://github.com/apps/azure-pipelines/installations/new). Install the app in the target organization and grant it access to the approved repositories. For Data Residency, use the GHE.com app page above.
 2. The app redirects to Azure DevOps. Select the appropriate organization and project, then select a repository to activate the service connection. When the pipeline wizard reaches the Configure Pipeline page, you can exit without creating another pipeline.
 3. In Azure DevOps, open **Project Settings → Service Connections**, select the new service connection, and record its ID. Verify that the pipeline is authorized to use it.
 
@@ -413,11 +413,9 @@ Configure Azure Boards integration using either the CLI or GitHub App.
 
 2. **GitHub App integration**
 
-   Install the Azure Boards app from the GitHub Marketplace.
-
    > **Note:** For GitHub Enterprise Cloud with Data Residency, install the Azure Boards app from [the GHE.com app page](https://SUBDOMAIN.ghe.com/apps/external-app/azure-boards).
 
-   1. In GitHub, navigate to **Organization → Settings → Third-party Access → GitHub Apps → Azure Boards**, then install the app.
+   1. For GitHub.com, open the [Azure Boards app installation page](https://github.com/apps/azure-boards/installations/new) and install the app in the target organization. For Data Residency, use the GHE.com app page above.
    2. Click **Configure**, select the Azure DevOps organization and project, and authorize the connection.
    3. Select the repositories to integrate and save the configuration. This creates a **GitHub Connection** in Azure DevOps.
    4. In Azure DevOps, verify the connection under **Project Settings → GitHub Connections**.
