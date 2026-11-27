@@ -31,12 +31,12 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
 | ADO object or data | GEI behavior | Customer action |
 | --- | --- | --- |
 | Git source, branches, tags, and commit history | Migrated as Git source, subject to GEI limits. | Verify expected refs, history, and the default branch. |
-| Pull requests and PR user history | Migrated, including supported work-item links and attachments. Open PRs are not a technical blocker. | Review PR state, content, and migration warnings; resolve or close open PRs beforehand where practical. Reclaim mannequins when appropriate. |
+| Pull requests and PR user history | Migrated, including supported work-item links and attachments. Open PRs are not a technical blocker. | Review PR state, content, and migration warnings; resolve or close open PRs beforehand where practical. [Reclaim mannequins](#user-identity-mapping-mannequins) when appropriate. |
 | Repository-scoped branch policies | Some are migrated; user-scoped and cross-repository policies are excluded. | Compare each source policy with the resulting GitHub protection or ruleset. Confirm conversions in a trial and recreate gaps; do not assume a one-to-one mapping. |
 | Repository permissions | ADO permissions are not migrated. ADO2GH may create project-based Maintainers and Admins teams, but they are not a copy of the source access model. | Review team membership and repository access; configure and test the intended permissions. |
 | Git LFS | Git-tracked pointers migrate with the repository; LFS objects do not. | Transfer LFS objects separately and verify that the payloads are available. |
-| Azure Pipelines | Pipeline definitions are not converted to GitHub Actions by repository migration. | Keep the pipeline in ADO and rewire its repository connection if required; validate triggers and builds. |
-| Azure Boards work items and other ADO services | Work items, pipeline definitions, artifacts, test plans, releases, and dashboards remain in ADO. Work-item links on migrated PRs are included. | Configure and validate integrations or plan a separate migration for these services. |
+| Azure Pipelines | Pipeline definitions are not converted to GitHub Actions by repository migration. | Keep the pipeline in ADO and [rewire its repository connection](#pipeline-rewiring) if required; validate triggers and builds. |
+| Azure Boards work items and other ADO services | Work items, pipeline definitions, artifacts, test plans, releases, and dashboards remain in ADO. Work-item links on migrated PRs are included. | Configure and validate [Azure Boards integration](#azure-boards-integration) or plan a separate migration for these services. |
 
 ## Generate PAT tokens
 
@@ -47,7 +47,7 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
 * For repository migration and migration logs, use the scopes appropriate to the identity:
   - Organization owner: `repo`, `workflow`, and `admin:org`.
   - Migrator: `repo`, `workflow`, and `read:org`.
-* Only an organization owner can reclaim mannequins. Additional factory scripts and integrations can require different permissions; verify those separately.
+* Only an organization owner can [reclaim mannequins](#user-identity-mapping-mannequins). Additional factory scripts and integrations can require different permissions; verify those separately.
 * Refer to [Manage access](https://docs.github.com/en/migrations/ado/manage-access) for current requirements.
 * **For Azure Boards integration**, the GitHub PAT must have the following scopes:
   - `admin:repo_hook`
@@ -77,7 +77,7 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
   - Security (Manage)
   - Service Connections (Read & query)
   - Work Items (Read)
-* The scopes below are required for Azure DevOps personal access token (PAT for performing pipeline rewiring):
+* The scopes below are required for the Azure DevOps personal access token (PAT) used for [pipeline rewiring](#pipeline-rewiring):
   - Build (Read & Execute)
   - Code (Read)
   - Service Connections (Read, Query & Manage)
@@ -278,7 +278,7 @@ References:
 * Final backup is completed.
 * Migration tools are tested.
 * Network connectivity is verified.
-* Migration-data matrix and validation responsibilities are reviewed.
+* [Migration-data matrix](#migration-data-and-customer-actions) and validation responsibilities are reviewed.
 
 ### Migration order strategy
 
@@ -301,8 +301,8 @@ A recommended order is:
 
 1. Agree and announce a production freeze window with repository and pipeline owners. Stop pushes, merges, branch/tag changes, and automation that writes to the source; keep the ADO repository **readable** by GEI and the validation tools.
 2. Record the final source baseline, including default branch, expected refs, and relevant PRs, and keep an approved backup. Prefer restricting write access to disabling the repository before migration: disabling it can also prevent migration and validation reads.
-3. Migrate to a **new** target repository. GEI creates the repository; do not pre-create it. Validate the result and obtain repository-owner sign-off before directing developers and integrations to GitHub.
-4. Keep the ADO source read-only for the agreed retention/rollback period. Disable it only after validation and cutover if the customer approves and the rollback plan permits it.
+3. Migrate to a **new** target repository. GEI creates the repository; do not pre-create it. [Validate the result](#validate-the-migration) and obtain repository-owner sign-off before directing developers and integrations to GitHub.
+4. Keep the ADO source read-only for the agreed retention/rollback period. [Disable it](#disable-the-ado-repository) only after validation and cutover if the customer approves and the rollback plan permits it.
 
 The factory's GEI flow is a one-time migration, **not an incremental synchronization service**. Changes made during or after migration are not automatically copied. If the freeze is broken, stop cutover and agree with the customer whether to reconcile the missing changes manually or repeat the migration to a new available target. Preserve and assess any changes already made on GitHub; deleting an existing target requires explicit approval and an appropriate backup. See [GitHub's migration guidance](https://docs.github.com/en/migrations/ado/migrate-your-repositories-from-azure-devops-to-github).
 
@@ -351,7 +351,7 @@ The following describes the Bash and PowerShell validators in the [reviewed fact
 * If either returned branch count is **greater than 10**, they check commit count and latest SHA for **only the GitHub default branch**, provided it exists on both sides. They do not sample 10 branches. A missing branch is logged and skipped for commit/SHA comparison.
 * These checks do not compare every commit identity or establish PR, policy, permission, tag, or LFS-object parity. Review warnings, migration logs, and the remaining data separately before sign-off.
 
-For a deeper Git-only comparison, this repository's separate [Compare-GitRepositories.ps1](../scripts/Compare-GitRepositories.ps1) compares branch and tag refs, reachable commit identities, default branch, and LFS pointers across temporary mirror clones. It requires Git, Git LFS, and approved source/target read access. It does **not** verify LFS payload availability or PR and policy metadata; it is not the factory archive's validator.
+For a deeper Git-only comparison, this repository's separate [Compare-GitRepositories.ps1](../scripts/Compare-GitRepositories.ps1) compares branch and tag refs, reachable commit identities, default branch, and LFS pointers across temporary mirror clones. See the [Git validation procedure](migration-plan.md#git-validation) for usage and limitations. It requires Git, Git LFS, and approved source/target read access. It does **not** verify LFS payload availability or PR and policy metadata; it is not the factory archive's validator.
 
 ### Migration limitations
 
@@ -363,7 +363,7 @@ Refer to the [GitHub documentation](https://docs.github.com/en/migrations/ado/un
 
 Repository migration does **not** convert an Azure Pipeline into GitHub Actions. The existing pipeline remains in Azure DevOps; rewiring changes its repository connection to the migrated GitHub repository. A YAML pipeline file is Git content, but its ADO pipeline definition, service connection, triggers, and permissions still need review.
 
-Rewiring changes an existing ADO pipeline. Obtain approval, record the original repository connection and trigger settings, and test with a dedicated non-production pipeline before changing production. The walkthrough below uses a YAML pipeline; validate classic-pipeline compatibility and UI-defined triggers separately with the specific extension version before relying on them.
+Rewiring changes an existing ADO pipeline. Obtain approval, record the original repository connection and trigger settings, and test with a dedicated non-production pipeline before changing production. See the [pipeline demonstration and acceptance](#pipeline-demonstration-and-acceptance) walkthrough, which uses a YAML pipeline; validate classic-pipeline compatibility and UI-defined triggers separately with the specific extension version before relying on them.
 
 Install the Azure Pipelines app in the target GitHub organization:
 
@@ -513,7 +513,7 @@ To switch the remote origin from ADO to GitHub, run `git remote set-url origin "
 
 **Resolution:**
 
-* Verify GitHub and Azure DevOps token permissions and scopes.
+* Verify [GitHub](#github-pat) and [Azure DevOps](#azure-devops-pat) token permissions and scopes.
 * Confirm the GitHub identity is an organization owner or approved migrator and the PAT is SSO-authorized for the target organization where required.
 * Ensure authentication uses the correct GitHub Enterprise Cloud hostname, including the Data Residency hostname when applicable.
 
@@ -522,6 +522,8 @@ To switch the remote origin from ADO to GitHub, run `git remote set-url origin "
 **Issue:** Users still appear as mannequins after migration.
 
 **Resolution:**
+
+Follow [user identity mapping](#user-identity-mapping-mannequins) to generate the CSV and confirm that an organization owner performs reclamation.
 
 Update the `target-user` column in `mannequins.csv`. For example:
 
@@ -548,7 +550,7 @@ gh ado2gh reclaim-mannequin --github-org "$GITHUB_ORG" --csv mannequins.csv --sk
 
 **Resolution:**
 
-1. Check the migration ID and final status first; do not resubmit a queued or in-progress job.
+1. [Check the migration ID and final status](#check-migration-status) first; do not resubmit a queued or in-progress job.
 2. Review the migration log and [GitHub Status](https://www.githubstatus.com/). For Data Residency, also check the applicable regional status page, such as [US](https://us.githubstatus.com/), [EU](https://eu.githubstatus.com/), or [Australia](https://au.githubstatus.com/).
 3. If the job failed, inspect any partial target and agree on an available target and retry plan with the customer. Do not delete or overwrite a target automatically.
 4. If the cause remains unclear, open a support ticket.
@@ -579,7 +581,7 @@ GitHub limits a **single push** to 2 GiB. This differs from repository size and 
 #### Choose a remediation
 
 * **Cumulative history, without one oversized commit:** For a **direct Git migration**, [GitHub's staged-push procedure](https://docs.github.com/en/get-started/using-git/troubleshooting-the-2-gb-push-limit#splitting-up-a-large-push) pushes intermediate commits before remaining refs; reduce the interval if a stage exceeds the limit. It does not rewrite history. This is a separate Git-only migration, not a way to pre-seed a GEI target: GEI requires a new target repository and also migrates supported PR data and other metadata. If GEI is required, use trial results and engage GitHub Support for a supported GEI path.
-* **One oversized commit, with its content required:** On the test copy, split the commit into smaller commits as described below, provided the affected history can safely be rewritten. A target around 1.5 GiB per batch may leave headroom, but raw file sizes do not guarantee the packed push will be below 2 GiB. Test the actual migration.
+* **One oversized commit, with its content required:** On the test copy, [split the commit into smaller commits](#split-a-commit-on-the-test-copy), provided the affected history can safely be rewritten. A target around 1.5 GiB per batch may leave headroom, but raw file sizes do not guarantee the packed push will be below 2 GiB. Test the actual migration.
 * **Unneeded files in history:** With explicit approval to remove the content, use [GitHub's history-removal guidance](https://docs.github.com/en/repositories/working-with-files/managing-large-files/about-large-files-on-github#removing-files-from-a-repositorys-history). For an earlier commit, GitHub recommends `git filter-repo`. After installing it, the following example removes a repository-relative path from history in a **fresh test clone**:
 
   ```shell
@@ -645,7 +647,7 @@ Rewriting changes commit IDs and can affect signed commits and tags, branches, o
 **Resolution:**
 
 * Review the repository's migration log, source access, and reported PR warnings.
-* After migration, have an organization owner review and reclaim mannequins where appropriate. Mannequin reclamation is a post-migration identity task, not a prerequisite for migrating open PRs.
+* After migration, have an organization owner review and [reclaim mannequins](#user-identity-mapping-mannequins) where appropriate. Mannequin reclamation is a post-migration identity task, not a prerequisite for migrating open PRs.
 * If data remains missing, agree on manual remediation or a new migration target before retrying.
 
 ### Branch protection or ruleset conflicts
