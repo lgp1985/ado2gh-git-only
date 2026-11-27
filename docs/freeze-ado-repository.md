@@ -10,7 +10,7 @@
 - Approval to restrict the discovered users and groups, including affected automation.
 - An existing protected directory outside the repository for snapshots. Restrict access: snapshots contain identity information and permission state, though they do not contain the PAT.
 
-The implementation has been tested with mocked APIs, not with live permission changes. Validate it on an approved non-production repository before production use.
+The implementation has been tested with mocked APIs, and permission updates and restoration have been exercised on one Azure DevOps Services repository. Complete freeze enforcement has not been established across representative identities. Validate it on an approved non-production repository before production use.
 
 ## Parameters and outcomes
 
@@ -118,6 +118,7 @@ Remove-Item Env:\ADO_PAT
 
 - **Stale plan:** `Freeze` refuses to proceed if the inspected root, project, or repository ACLs differ from the plan. If no freeze has been applied, create a new snapshot at a new path and review it.
 - **Interrupted or failed updates:** permission writes are not atomic. Preserve the same snapshot and run `Restore` to undo applied entries before creating a new plan. Do not assume a failed invocation made no changes.
+- **Delayed permission reads:** after each successful write or deletion, verification retries reads up to six times with two-second intervals. It does not repeat the mutation. If verification still fails, inspect the current state and use the saved snapshot for recovery.
 - **Permission conflict:** restoration stops if a recorded entry matches neither its original nor frozen state. Have an administrator investigate subsequent edits rather than overwrite them. Retry only after resolving the conflict.
 - **Concurrent edits:** checks and writes are separate requests; a change between them cannot be ruled out. Coordinate permission administrators throughout application and restoration.
 - **Missing grants or unresolved identities:** no discovered grants is an error, not evidence of a freeze. Investigate unresolved identities before approving a plan.

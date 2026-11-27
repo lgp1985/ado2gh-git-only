@@ -97,7 +97,8 @@ Errors terminate execution; failed writes may leave a partially applied operatio
 
 .NOTES
 Validated with mocked APIs on Windows PowerShell 5.1 and PowerShell 7.
-Live permission changes have not been validated.
+Permission updates and restoration were exercised on one Azure DevOps Services
+repository. Complete freeze enforcement still requires identity-specific testing.
 Restore leaves ACL inheritance unchanged; newly empty ACLs may remain.
 Coordinate permission administrators to avoid changes between checks and writes.
 See docs\freeze-ado-repository.md for prerequisites, usage, and recovery.
@@ -212,10 +213,13 @@ function Set-Entry {
         $result = Invoke-Ado -Method Delete -Uri "$script:baseUrl/_apis/accesscontrolentries/$($script:namespaceId)?token=$t&descriptors=$d&api-version=7.1"
         if ($result -ne $true) { throw "Could not remove the created entry for $Descriptor on $Token." }
     }
-    $actual = Get-ExactEntry -Token $Token -Descriptor $Descriptor
-    if (-not (Test-EntryEquals $actual $Exists $Allow $Deny)) {
-        throw "Verification failed for $Descriptor on $Token. Inspect the snapshot before retrying."
+    # Security reads can lag a successful write; retry reads, never the mutation.
+    for ($attempt = 0; $attempt -lt 6; $attempt++) {
+        $actual = Get-ExactEntry -Token $Token -Descriptor $Descriptor
+        if (Test-EntryEquals $actual $Exists $Allow $Deny) { return }
+        if ($attempt -lt 5) { Start-Sleep -Seconds 2 }
     }
+    throw "Verification failed for $Descriptor on $Token. Inspect the snapshot before retrying."
 }
 
 function New-Plan {

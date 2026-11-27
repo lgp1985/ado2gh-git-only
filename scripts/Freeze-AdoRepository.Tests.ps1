@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$fixtureNames = @('testProject', 'testRepo', 'testRepoToken', 'testAcls', 'testWrites', 'testFailAfter')
+$fixtureNames = @('testProject', 'testRepo', 'testRepoToken', 'testAcls', 'testWrites', 'testFailAfter', 'testStaleToken', 'testStaleResponse', 'testStaleReads')
 foreach ($name in $fixtureNames) {
     if (Get-Variable -Name $name -Scope Global -ErrorAction SilentlyContinue) {
         throw "Test fixture variable already exists: $name. Run the tests in a fresh PowerShell process."
@@ -36,6 +36,15 @@ $global:testAcls["$global:testRepoToken/refs/heads/main"] = @{
 }
 $global:testWrites = 0
 $global:testFailAfter = -1
+$global:testStaleToken = $null
+$global:testStaleResponse = $null
+$global:testStaleReads = 0
+
+function Save-StaleResponse([string]$Token) {
+    $global:testStaleToken = $Token
+    $values = @($global:testAcls.Values | Where-Object { $_.token -eq $Token })
+    $global:testStaleResponse = @{ count = $values.Count; value = $values } | ConvertTo-Json -Depth 20
+}
 
 function global:Invoke-RestMethod {
     param($Method, $Uri, $Headers, $ErrorAction, $Body, $ContentType)
@@ -68,6 +77,11 @@ function global:Invoke-RestMethod {
     }
     if ($Uri -match '/_apis/accesscontrollists/') {
         $token = $query.token
+        if ($token -eq $global:testStaleToken) {
+            $global:testStaleToken = $null
+            $global:testStaleReads++
+            return $global:testStaleResponse | ConvertFrom-Json
+        }
         $values = @($global:testAcls.Values | Where-Object {
             $_.token -eq $token -or ($query.recurse -eq 'true' -and $_.token.StartsWith("$token/"))
         })
@@ -77,6 +91,7 @@ function global:Invoke-RestMethod {
         if ($global:testWrites -eq $global:testFailAfter) { throw 'Simulated interrupted permission update.' }
         $payload = $Body | ConvertFrom-Json
         $entry = $payload.accessControlEntries[0]
+        Save-StaleResponse $payload.token
         if (-not $global:testAcls.ContainsKey($payload.token)) {
             $global:testAcls[$payload.token] = @{ token = $payload.token; inheritPermissions = $true; acesDictionary = @{} }
         }
@@ -85,6 +100,7 @@ function global:Invoke-RestMethod {
         return @{ count = 1; value = @($entry) } | ConvertTo-Json -Depth 20 | ConvertFrom-Json
     }
     if ($Uri -match '/_apis/accesscontrolentries/' -and $Method -eq 'Delete') {
+        Save-StaleResponse $query.token
         $global:testAcls[$query.token].acesDictionary.Remove($query.descriptors)
         $global:testWrites++
         return $true
@@ -165,7 +181,8 @@ try {
     Assert-True ($global:testAcls["$global:testRepoToken/refs/heads/main"].acesDictionary['test;writer'].deny -eq 0) 'Original branch deny must be restored.'
     Assert-True (-not $global:testAcls[$global:testRepoToken].acesDictionary.ContainsKey('test;inherited')) 'New repository entries must be removed on restore.'
     Assert-True (-not $global:testAcls["$global:testRepoToken/refs/heads/main"].acesDictionary.ContainsKey('test;inherited')) 'New branch entries must be removed on restore.'
-    Write-Output 'Freeze planning, stale-plan protection, branch freeze, conflict handling, and restoration passed.'
+    Assert-True ($global:testStaleReads -gt 0) 'Verification must tolerate stale reads after updates and deletions.'
+    Write-Output 'Freeze planning, stale-plan protection, delayed verification, branch freeze, conflict handling, and restoration passed.'
 }
 finally {
     Remove-Item -LiteralPath Function:\Invoke-RestMethod -ErrorAction SilentlyContinue
