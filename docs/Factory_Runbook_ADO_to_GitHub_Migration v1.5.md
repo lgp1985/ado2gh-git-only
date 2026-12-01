@@ -6,7 +6,8 @@
 | --- | --- |
 | Document Title | ADO to GitHub Migration Using GEI |
 | Program | Cloud Accelerate Factory – ADO to GitHub Migration |
-| Date Last Modified | 25-Nov-2026 |
+| Version | 1.5 |
+| Date Last Modified | 01-Dec-2026 |
 | Date Last Reviewed | 25-Nov-2026 |
 | Status | N/A |
 | Document Description | This document outlines the step-by-step process for migrating repositories from ADO to GitHub using GitHub Enterprise Importer (GEI) |
@@ -35,7 +36,7 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
 | Repository-scoped branch policies | Some are migrated; user-scoped and cross-repository policies are excluded. | Compare each source policy with the resulting GitHub protection or ruleset. Confirm conversions in a trial and recreate gaps; do not assume a one-to-one mapping. |
 | Repository permissions | ADO permissions are not migrated. ADO2GH may create project-based Maintainers and Admins teams, but they are not a copy of the source access model. | Review team membership and repository access; configure and test the intended permissions. |
 | Git LFS | Git-tracked pointers migrate with the repository; LFS objects do not. | Transfer LFS objects separately and verify that the payloads are available. |
-| Azure Pipelines | Pipeline definitions are not converted to GitHub Actions by repository migration. | Keep the pipeline in ADO and [rewire its repository connection](#pipeline-rewiring) if required; validate triggers and builds. |
+| Azure Pipelines | Pipeline definitions are not converted to GitHub Actions by repository migration. Rewiring changes the repository source, not where the pipeline runs, publishes artifacts, or accesses existing ADO NuGet feeds. | Keep the pipeline in ADO and [rewire its repository connection](#pipeline-rewiring) if required; validate triggers, builds, and downstream dependencies. |
 | Azure Boards work items and other ADO services | Work items, pipeline definitions, artifacts, test plans, releases, and dashboards remain in ADO. Work-item links on migrated PRs are included. | Configure and validate [Azure Boards integration](#azure-boards-integration) or plan a separate migration for these services. |
 
 ## Generate PAT tokens
@@ -77,7 +78,7 @@ This matrix describes GEI, not a Git-only copy. Confirm the current [GitHub migr
   - Security (Manage)
   - Service Connections (Read & query)
   - Work Items (Read)
-* The scopes below are required for the Azure DevOps personal access token (PAT) used for [pipeline rewiring](#pipeline-rewiring):
+* The scopes below are the starting configuration for the Azure DevOps PAT used for [pipeline rewiring](#pipeline-rewiring), not a verified minimum. Use a dedicated test identity and token to validate the minimum for the installed extension version and target environment. Token scopes do not grant the identity access to edit a pipeline or use a service connection; verify both separately in [the permission trial](#validate-rewiring-permissions).
   - Build (Read & Execute)
   - Code (Read)
   - Service Connections (Read, Query & Manage)
@@ -297,6 +298,8 @@ A recommended order is:
 4. Application repositories
 5. Critical production repositories
 
+Adjust that order for pipeline dependencies. During inventory, classify pipelines as self-contained YAML, YAML with shared templates, or classic. Self-contained pipelines can move independently. If an application pipeline references centralized Azure Repos templates through a YAML repository resource with `type: git`, migrate the application repository first and leave the template repository readable in ADO during the initial rewiring. Verify template resolution in an end-to-end trial before scheduling the wave. If the template repository later moves to GitHub, treat it as a separate wave: inventory all consumers, update their resource types and repository references, authorize the new connection, and validate builds before retiring the ADO template source.
+
 ### Source freeze and cutover
 
 1. Agree and announce a production freeze window with repository and pipeline owners. Stop pushes, merges, branch/tag changes, and automation that writes to the source; keep the ADO repository **readable** by GEI and the validation tools.
@@ -350,12 +353,22 @@ The following describes the Bash and PowerShell validators in the [reviewed fact
 * If both returned branch counts are **10 or fewer**, they check commit counts and latest commit SHA for each source branch also present on GitHub.
 * If either returned branch count is **greater than 10**, they check commit count and latest SHA for **only the GitHub default branch**, provided it exists on both sides. They do not sample 10 branches. A missing branch is logged and skipped for commit/SHA comparison.
 * These checks do not compare every commit identity or establish PR, policy, permission, tag, or LFS-object parity. Review warnings, migration logs, and the remaining data separately before sign-off.
+* Compare expected branches and tags from the source baseline against the target, even when GEI reports success. A missing expected ref blocks cutover unless the repository owner explicitly accepts and records the exception and its impact.
 
 For a deeper Git-only comparison, this repository's separate [Compare-GitRepositories.ps1](../scripts/Compare-GitRepositories.ps1) compares branch and tag refs, reachable commit identities, default branch, and LFS pointers across temporary mirror clones. See the [Git validation procedure](migration-plan.md#git-validation) for usage and limitations. It requires Git, Git LFS, and approved source/target read access. It does **not** verify LFS payload availability or PR and policy metadata; it is not the factory archive's validator.
 
 ### Migration limitations
 
-Refer to the [GitHub documentation](https://docs.github.com/en/migrations/ado/understand-migrations-from-azure-devops-to-github) for details on migration limitations, supported migration scope, and repository size limitations.
+Check these limits during inventory and confirm findings in a trial. See [GitHub's migration scope and limitations](https://docs.github.com/en/migrations/ado/understand-migrations-from-azure-devops-to-github) for the full list and current limits.
+
+| Check | Published limit | Preflight action |
+| --- | --- | --- |
+| Individual Git file | 400 MiB during GEI; 100 MiB for normal Git pushes | Identify large blobs in history. If Git LFS is needed, plan a separate payload transfer and verify availability after migration. |
+| Git reference name | 255 bytes | Check the byte length of branch and tag ref names, not the character count. Resolve overlong refs with the owner and verify the resulting expected refs on GitHub. |
+| Single Git commit | 2 GiB | Investigate unusually large commits during the trial; confirm the cause before proposing a history rewrite. |
+| Single push | 2 GiB | Confirm a pack-size failure in the migration log. An uncompressed file total does not establish the size of the packed push. See [2 GiB push limit](#2-gib-push-limit). |
+
+If a limit blocks migration or leaves required data missing, agree on a supported mitigation with the customer and rerun validation. Engage GitHub Support or the migration partner when the appropriate mitigation is unclear.
 
 ### Azure Pipelines and Boards integration
 
@@ -363,17 +376,17 @@ Refer to the [GitHub documentation](https://docs.github.com/en/migrations/ado/un
 
 Repository migration does **not** convert an Azure Pipeline into GitHub Actions. The existing pipeline remains in Azure DevOps; rewiring changes its repository connection to the migrated GitHub repository. A YAML pipeline file is Git content, but its ADO pipeline definition, service connection, triggers, and permissions still need review.
 
-Rewiring changes an existing ADO pipeline. Obtain approval, record the original repository connection and trigger settings, and test with a dedicated non-production pipeline before changing production. See the [pipeline demonstration and acceptance](#pipeline-demonstration-and-acceptance) walkthrough, which uses a YAML pipeline; validate classic-pipeline compatibility and UI-defined triggers separately with the specific extension version before relying on them.
+Rewiring changes an existing ADO pipeline. Obtain approval, record the original repository connection and trigger settings, and test with a dedicated non-production pipeline before changing production. See the [pipeline demonstration and acceptance](#pipeline-demonstration-and-acceptance) walkthrough, which uses a YAML pipeline. Validate UI-defined triggers separately with the specific extension version. Route classic releases with direct artifact-clone dependencies to a separate assessment; do not assume `rewire-pipeline` supports them. Validate any proposed API-based alternative in a trial before using it.
 
 Install the Azure Pipelines app in the target GitHub organization:
 
 > **Note:** For GitHub Enterprise Cloud with Data Residency, install the Azure Pipelines app from [the GHE.com app page](https://SUBDOMAIN.ghe.com/apps/external-app/azure-pipelines).
 
-1. For GitHub.com, open the [Azure Pipelines app installation page](https://github.com/apps/azure-pipelines/installations/new). Install the app in the target organization and grant it access to the approved repositories. For Data Residency, use the GHE.com app page above. Alternatively, in GitHub navigate to **Organization → Settings → Third-party Access → GitHub Apps → Azure Pipelines**.
+1. For GitHub.com, open the [Azure Pipelines app installation page](https://github.com/apps/azure-pipelines/installations/new). Have an authorized installer install the app in the target organization and grant it access only to the approved repositories. For Data Residency, use the GHE.com app page above. Alternatively, in GitHub navigate to **Organization → Settings → Third-party Access → GitHub Apps → Azure Pipelines**.
 2. The app redirects to Azure DevOps. Select the appropriate organization and project, then select a repository to activate the service connection. When the pipeline wizard reaches the Configure Pipeline page, you can exit without creating another pipeline.
 3. In Azure DevOps, open **Project Settings → Service Connections**, select the new service connection, and record its ID. Verify that the pipeline is authorized to use it.
 
-> **Note:** To share the service connection across projects, open its **Security → Project Permissions** and grant the required projects access.
+The GitHub App installation controls which GitHub repositories the integration can access; the ADO service connection authorizes pipelines to use that integration for checkout. Access to the connection is not a restriction to one repository: verify which repositories users with access can select. Authorize only the intended pipelines rather than granting access to all pipelines. If sharing is approved, use **Security → Project Permissions** to add only the required projects. Verify that each approved project sees the same connection GUID and that the intended pipelines are authorized in each project.
 
 Rewire a pipeline to GitHub Enterprise Cloud without Data Residency:
 
@@ -387,12 +400,26 @@ Rewire a pipeline to GitHub Enterprise Cloud with Data Residency:
 gh ado2gh rewire-pipeline --ado-org "<ADO_ORG_NAME>" --ado-team-project "<ADO_PROJECT_NAME>" --ado-pipeline "<ADO_PIPELINE_NAME>" --github-org "<GITHUB_ORG_NAME>" --github-repo "<GITHUB_REPO_NAME>" --service-connection-id "<SERVICE_CONNECTION_ID>" --target-api-url "https://api.SUBDOMAIN.ghe.com"
 ```
 
+##### Validate rewiring permissions
+
+Run these checks in a representative sandbox before production approval. For each automated negative test, remove only the named permission and keep the PAT scopes and other grants unchanged. After each test, verify the pipeline still points to the intended source or restore the sandbox baseline before continuing.
+
+| Scenario | Expected result |
+| --- | --- |
+| Automation identity can edit the pipeline and use the service connection | Rewiring succeeds and the pipeline points to the approved repository and connection. |
+| Automation identity cannot edit the pipeline but can use the connection | Rewiring is denied and the pipeline definition is unchanged. |
+| Automation identity can edit the pipeline but cannot use the connection | Rewiring is denied and the pipeline definition is unchanged. |
+| A pipeline editor without service-connection access tries to change the source in the ADO UI | The repository change is blocked. Test this in the target environment's configuration; do not assume customer-specific behavior applies elsewhere. |
+| An authorized operator checks repository selection and any shared projects | Only approved GitHub repositories are available through the installation. Where shared, the same connection GUID is visible and usable by the intended pipelines in approved projects. |
+
+Record the environment, extension version, PAT scopes (never the token), effective grants, and actual results. Establish the minimum by reducing scopes in the sandbox and rerunning the required operations. If a disallowed change succeeds or an unintended repository is available, pause production rewiring until the access is corrected and the negative test passes. See [Manage security in Azure Pipelines](https://learn.microsoft.com/en-us/azure/devops/pipelines/policies/permissions?view=azure-devops) for permission and role details.
+
 ##### Pipeline demonstration and acceptance
 
 1. Prepare an approved sandbox ADO repository and a dedicated YAML pipeline with a harmless build and no production deployment credentials. Record its source, YAML path, default branch, triggers, service connection, and a successful baseline build.
-2. Migrate the sandbox repository to a new GitHub target and verify its Git content. Install/configure the Azure Pipelines app for that target and obtain an approved service connection.
+2. Migrate the sandbox repository to a new GitHub target and verify its Git content. Install/configure the Azure Pipelines app for that target, obtain an approved service connection, and complete the [permission trial](#validate-rewiring-permissions).
 3. Run the appropriate `rewire-pipeline` command above **only for the sandbox pipeline**. In ADO, confirm the pipeline now points to the intended GitHub organization, repository, branch, YAML path, and service connection.
-4. Run the pipeline manually, then make an approved test push and open a test PR in the sandbox. Verify CI and PR triggers, build results, and the GitHub status check. Do not assume trigger settings were preserved; correct and retest any differences.
+4. Run the pipeline manually, then make an approved test push and open a test PR in the sandbox. Verify CI and PR triggers and build results. Where applicable, confirm centralized templates resolve, artifacts publish to the expected ADO location, and the pipeline can still use its existing ADO NuGet feeds. Azure Repos policies do not enforce merges on GitHub: compare the resulting GitHub protections or rulesets with the source, recreate any gaps, and verify that the required Azure Pipelines status check blocks a sandbox merge when it is missing or failing and clears that gate when it passes. Correct and retest any differences.
 5. Record the results and owner sign-off. If the demo fails, restore the saved source connection and trigger configuration under the pipeline owner's approved rollback procedure, then verify the pipeline again. Apply the same assessment and approval separately before production rewiring.
 
 See [Connect Azure Pipelines to GitHub](https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/github) for integration and trigger details.
@@ -688,9 +715,9 @@ To abort a migration, run the command for the target environment:
 
 ### GitHub Marketplace app installation issues
 
-**Issue:** A 403 error occurs while installing an Azure Marketplace app.
+**Issue:** A 403 error occurs while installing the Azure Pipelines GitHub App.
 
-**Resolution:** Install the app using **Enterprise Admin** permissions.
+**Resolution:** Verify the target GitHub host and organization, confirm the installer is authorized for that organization, and check whether enterprise policy restricts the app or requires approval. Use the appropriate direct installation link in [Pipeline rewiring](#pipeline-rewiring) and involve an enterprise admin if policy requires their approval or the installer cannot proceed.
 
 **Issue:** A 404 error occurs while installing the Azure Pipelines app.
 
